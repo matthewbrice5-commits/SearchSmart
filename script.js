@@ -1,25 +1,34 @@
-const API_URL = 'https://vvyzyjkemj.execute-api.us-east-2.amazonaws.com/';
+/* ---------- Theme Toggle ---------- */
+const themeToggle = document.getElementById('theme-toggle');
 
-const PRICE_TEXT = {
-  any: 'Any',
-  budget: '$',
-  mid: '$$',
-  premium: '$$$',
-};
+// Check local storage for previously saved theme
+if (localStorage.getItem('theme') === 'dark') {
+  document.documentElement.classList.add('dark-theme');
+}
 
-const MODE_TEXT = {
-  both: 'Both',
-  online: 'Online',
-  local: 'Local',
-};
+if (themeToggle) {
+  themeToggle.addEventListener('click', () => {
+    document.documentElement.classList.toggle('dark-theme');
+    
+    // Save preference
+    if (document.documentElement.classList.contains('dark-theme')) {
+      localStorage.setItem('theme', 'dark');
+    } else {
+      localStorage.setItem('theme', 'light');
+    }
+  });
+}
+
+/* ---------- App Logic ---------- */
+const SUBMIT_API_URL = 'https://bwayygf6vd.execute-api.us-east-2.amazonaws.com/write';
+const POLL_API_URL = 'https://guq9dy97a9.execute-api.us-east-2.amazonaws.com/results';
 
 const filters = {
   count: 5,
-  price: 'any',
-  mode: 'both',
 };
 
 let isSearching = false;
+let pollInterval = null;
 
 const app = document.getElementById('app');
 const form = document.getElementById('search-form');
@@ -33,11 +42,15 @@ const results = document.getElementById('results');
 const filtersToggle = document.getElementById('filters-toggle');
 const filtersPanel = document.getElementById('filters-panel');
 const filtersSummary = document.getElementById('filters-summary');
-const nearRow = document.getElementById('near-row');
-const nearInput = document.getElementById('near');
+
+/* ---------- Example scrolling logic ---------- */
+const examplesTrack = document.querySelector('.examples-track');
+if (examplesTrack) {
+  // Duplicate the buttons so the scrolling animation loops seamlessly
+  examplesTrack.innerHTML += examplesTrack.innerHTML;
+}
 
 /* ---------- Filters dropdown ---------- */
-
 function setPanelOpen(open) {
   filtersPanel.hidden = !open;
   filtersToggle.setAttribute('aria-expanded', String(open));
@@ -79,12 +92,10 @@ document.querySelectorAll('.toggle-group').forEach((group) => {
 });
 
 function updateSummary() {
-  filtersSummary.textContent = `${filters.count} results · ${PRICE_TEXT[filters.price]} · ${MODE_TEXT[filters.mode]}`;
-  nearRow.hidden = filters.mode === 'online';
+  filtersSummary.textContent = `${filters.count} results`;
 }
 
 /* ---------- Search ---------- */
-
 input.addEventListener('input', updateSubmitState);
 
 function updateSubmitState() {
@@ -109,6 +120,7 @@ logo.addEventListener('click', () => {
   setSearchedLayout(false);
   updateSubmitState();
   input.focus();
+  if (pollInterval) clearInterval(pollInterval);
 });
 
 function setSearchedLayout(searched) {
@@ -129,36 +141,57 @@ async function search(rawQuery) {
   const query = rawQuery.trim();
   if (query.length < 2 || isSearching) return;
 
+  if (pollInterval) clearInterval(pollInterval);
+
   setPanelOpen(false);
   setSearchedLayout(true);
   setLoading(true);
   renderSkeleton(Math.min(filters.count, 5));
 
-  const near = nearInput.value.trim();
-
   try {
-    const res = await fetch(API_URL, {
+    const res = await fetch(SUBMIT_API_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        query,
-        count: filters.count
-      }),
+      body: JSON.stringify({ query: query, count: filters.count }),
     });
 
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.detail || 'Search failed. Please try again in a moment.');
+    if (!res.ok || data.status !== 'queued') {
+      throw new Error(data.detail || 'Failed to queue search.');
+    }
 
-    renderResults(data.results || []);
+    const jobId = data.message_id;
+    console.log(`Job queued successfully. Polling for ID: ${jobId}`);
+
+    pollInterval = setInterval(async () => {
+      try {
+        const pollRes = await fetch(`${POLL_API_URL}/${jobId}`);
+        
+        if (!pollRes.ok) {
+            if (pollRes.status === 404) return;
+            throw new Error(`Polling failed with status: ${pollRes.status}`);
+        }
+
+        const pollData = await pollRes.json();
+
+        if (pollData.status === 'complete') {
+          clearInterval(pollInterval);
+          setLoading(false);
+          const products = pollData.results.results || pollData.results || [];
+          renderResults(products);
+        }
+      } catch (pollErr) {
+        console.error('Polling error:', pollErr);
+      }
+    }, 2000);
+
   } catch (err) {
-    renderError(err instanceof Error ? err.message : 'Search failed.');
-  } finally {
     setLoading(false);
+    renderError(err instanceof Error ? err.message : 'Search failed.');
   }
 }
 
-/* ---------- Rendering (textContent only, so results can't inject HTML) ---------- */
-
+/* ---------- Rendering ---------- */
 function el(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;
@@ -172,6 +205,19 @@ function safeHref(url) {
     return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.href : null;
   } catch {
     return null;
+  }
+}
+
+function getRealUrl(urlStr) {
+  try {
+    const url = new URL(urlStr);
+    if (url.hostname.includes('google.')) {
+      const target = url.searchParams.get('q') || url.searchParams.get('url');
+      if (target) return new URL(target).href;
+    }
+    return url.href;
+  } catch {
+    return urlStr;
   }
 }
 
@@ -197,7 +243,7 @@ function renderError(message) {
 }
 
 function renderResults(items) {
-  if (items.length === 0) {
+  if (!items || items.length === 0) {
     results.replaceChildren(
       el('p', 'message', 'No places found. Try a different search or loosen your filters.')
     );
@@ -212,42 +258,44 @@ function renderResults(items) {
 
     const body = el('div', 'result-body');
     const head = el('div', 'result-head');
-    const badges = el('div', 'badges');
-
-    const priceBadge = el('span', 'badge');
+    
+    // Price badge moved out of the header
+    const priceBadge = el('span', 'badge price-badge');
     priceBadge.append(
       el('span', 'sr-only', 'Price: '),
-      document.createTextNode(PRICE_TEXT[item.price] || '')
+      document.createTextNode(item.price ? `$${item.price}` : 'N/A')
     );
 
-    badges.append(
-      el('span', 'badge', item.kind === 'local' ? 'Local' : 'Online'),
-      priceBadge
-    );
+    head.append(el('h3', null, item.name));
 
-    head.append(el('h3', null, item.name), badges);
-
-    const why = el('p', 'why');
-    why.append(
-      el('strong', null, "Why it's a top pick: "),
-      document.createTextNode(item.why)
-    );
-
-    body.append(head, el('p', 'summary', item.summary), why);
-
-    if (item.address) body.append(el('p', 'address', item.address));
+    const summary = el('p', 'summary', `Found at ${item.store || 'an online store'}.`);
+    body.append(head, summary);
 
     const href = safeHref(item.url);
     if (href) {
-      const link = el('a', 'result-link', `${new URL(href).hostname.replace(/^www\./, '')} ↗`);
-      link.href = href;
+      const realHref = getRealUrl(href);
+      
+      let labelText = 'View Store ↗';
+      try {
+        const hostname = new URL(realHref).hostname.replace(/^www\./, '');
+        if (hostname.includes('google.')) {
+          labelText = `${item.store || 'Store'} ↗`;
+        } else {
+          labelText = `${hostname} ↗`;
+        }
+      } catch {
+        labelText = `${item.store || 'Store'} ↗`;
+      }
+
+      const link = el('a', 'result-link', labelText);
+      link.href = realHref;
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
       link.append(el('span', 'sr-only', ' (opens in new tab)'));
       body.append(link);
     }
 
-    li.append(el('span', 'rank', String(i + 1)), body);
+    li.append(el('span', 'rank', String(i + 1)), body, priceBadge);
     list.append(li);
   });
 

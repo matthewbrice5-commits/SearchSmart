@@ -3,8 +3,8 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#4a2596" />
-    <title>smartsearch - Find the best places to get anything</title>
+    <meta name="theme-color" content="#06b6d4" />
+    <title>search smart - Find the best places to get anything</title>
     <meta
       name="description"
       content="Search for anything and get the best online stores and local places to get it."
@@ -18,10 +18,19 @@
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
+    <!-- Theme Toggle Button -->
+    <button type="button" id="theme-toggle" class="theme-toggle" aria-label="Toggle dark mode">
+      <svg class="bulb-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M9 18h6"></path>
+        <path d="M10 22h4"></path>
+        <path d="M15.09 14c.18-.98.65-1.74 1.41-2.5A4.65 4.65 0 0 0 18 8 6 6 0 0 0 6 8c0 1.25.5 2.45 1.5 3.5.76.76 1.23 1.52 1.41 2.5"></path>
+      </svg>
+    </button>
+
     <main class="page">
       <div id="app" class="app">
         <header class="brand">
-          <button type="button" id="logo" class="logo">smart<span>search</span></button>
+          <button type="button" id="logo" class="logo">search<span>smart</span></button>
           <p id="tagline" class="tagline">
             Tell us what you&apos;re after. We&apos;ll find the best places to get it, online or
             down the street.
@@ -57,7 +66,7 @@
             aria-controls="filters-panel"
           >
             <span class="filters-title">Filters</span>
-            <span id="filters-summary" class="filters-summary">5 results · Any · Both</span>
+            <span id="filters-summary" class="filters-summary">5 results</span>
             <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true">
               <path d="m6 9 6 6 6-6" />
             </svg>
@@ -77,53 +86,28 @@
                 <button type="button" data-value="15" aria-pressed="false">15</button>
               </div>
             </div>
-
-            <div class="filter-row">
-              <span class="filter-label" id="price-label">Price range</span>
-              <div
-                class="toggle-group"
-                role="group"
-                aria-labelledby="price-label"
-                data-filter="price"
-              >
-                <button type="button" data-value="any" aria-pressed="true">Any</button>
-                <button type="button" data-value="budget" aria-pressed="false">$</button>
-                <button type="button" data-value="mid" aria-pressed="false">$$</button>
-                <button type="button" data-value="premium" aria-pressed="false">$$$</button>
-              </div>
-            </div>
-
-            <div class="filter-row">
-              <span class="filter-label" id="mode-label">Local or online</span>
-              <div
-                class="toggle-group"
-                role="group"
-                aria-labelledby="mode-label"
-                data-filter="mode"
-              >
-                <button type="button" data-value="both" aria-pressed="true">Both</button>
-                <button type="button" data-value="online" aria-pressed="false">Online</button>
-                <button type="button" data-value="local" aria-pressed="false">Local</button>
-              </div>
-            </div>
-
-            <div class="filter-row" id="near-row">
-              <label class="filter-label" for="near">Near (optional)</label>
-              <input
-                id="near"
-                class="near-input"
-                placeholder="City or zip code"
-                maxlength="100"
-              />
-            </div>
           </div>
         </div>
 
         <div id="examples" class="examples" aria-label="Example searches">
-          <button type="button">Vintage vinyl records</button>
-          <button type="button">Standing desk under $400</button>
-          <button type="button">Fresh sourdough bread</button>
-          <button type="button">Used road bikes</button>
+          <div class="examples-track">
+            <button type="button">Vintage vinyl records</button>
+            <button type="button">Standing desk under $400</button>
+            <button type="button">Fresh sourdough bread</button>
+            <button type="button">Used road bikes</button>
+            <button type="button">Mechanical keyboards</button>
+            <button type="button">Cozy oversized hoodies</button>
+            <button type="button">Espresso machines</button>
+            <button type="button">Vintage film cameras</button>
+            <button type="button">Air purifiers for pets</button>
+            <button type="button">Ergonomic office chairs</button>
+            <button type="button">Hardcover sci-fi novels</button>
+            <button type="button">Organic matcha powder</button>
+            <button type="button">Noise-canceling headphones</button>
+            <button type="button">Indoor herb garden kits</button>
+            <button type="button">Retro gaming consoles</button>
+            <button type="button">Minimalist leather wallets</button>
+          </div>
         </div>
 
         <section id="results" class="results" aria-live="polite" aria-busy="false"></section>
