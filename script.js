@@ -1,7 +1,6 @@
 /* ---------- Theme Toggle ---------- */
 const themeToggle = document.getElementById('theme-toggle');
 
-// Check local storage for previously saved theme
 if (localStorage.getItem('theme') === 'dark') {
   document.documentElement.classList.add('dark-theme');
 }
@@ -9,8 +8,6 @@ if (localStorage.getItem('theme') === 'dark') {
 if (themeToggle) {
   themeToggle.addEventListener('click', () => {
     document.documentElement.classList.toggle('dark-theme');
-    
-    // Save preference
     if (document.documentElement.classList.contains('dark-theme')) {
       localStorage.setItem('theme', 'dark');
     } else {
@@ -19,13 +16,59 @@ if (themeToggle) {
   });
 }
 
+/* ---------- Feedback Form ---------- */
+const FEEDBACK_API_URL = 'https://bwayygf6vd.execute-api.us-east-2.amazonaws.com/feedback';
+const feedbackInput = document.getElementById('feedback-input');
+const feedbackSubmit = document.getElementById('feedback-submit');
+
+if (feedbackSubmit) {
+  feedbackSubmit.addEventListener('click', async () => {
+    const text = feedbackInput.value.trim();
+    if (!text) return;
+
+    feedbackSubmit.disabled = true;
+    const originalText = feedbackSubmit.textContent;
+    feedbackSubmit.textContent = 'Sending...';
+
+    try {
+      const res = await fetch(FEEDBACK_API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ 
+          feedback: text,
+          timestamp: new Date().toISOString()
+        }),
+      });
+
+      if (!res.ok) throw new Error('Failed to send');
+
+      feedbackInput.value = '';
+      feedbackSubmit.textContent = 'Sent! ✓';
+      feedbackSubmit.classList.add('success');
+      
+      setTimeout(() => {
+        feedbackSubmit.textContent = originalText;
+        feedbackSubmit.classList.remove('success');
+        feedbackSubmit.disabled = false;
+      }, 3000);
+
+    } catch (err) {
+      console.error(err);
+      feedbackSubmit.textContent = 'Error';
+      feedbackSubmit.classList.add('error');
+      
+      setTimeout(() => {
+        feedbackSubmit.textContent = originalText;
+        feedbackSubmit.classList.remove('error');
+        feedbackSubmit.disabled = false;
+      }, 3000);
+    }
+  });
+}
+
 /* ---------- App Logic ---------- */
 const SUBMIT_API_URL = 'https://bwayygf6vd.execute-api.us-east-2.amazonaws.com/write';
 const POLL_API_URL = 'https://guq9dy97a9.execute-api.us-east-2.amazonaws.com/results';
-
-const filters = {
-  count: 5,
-};
 
 let isSearching = false;
 let pollInterval = null;
@@ -39,60 +82,10 @@ const logo = document.getElementById('logo');
 const tagline = document.getElementById('tagline');
 const examples = document.getElementById('examples');
 const results = document.getElementById('results');
-const filtersToggle = document.getElementById('filters-toggle');
-const filtersPanel = document.getElementById('filters-panel');
-const filtersSummary = document.getElementById('filters-summary');
 
-/* ---------- Example scrolling logic ---------- */
 const examplesTrack = document.querySelector('.examples-track');
 if (examplesTrack) {
-  // Duplicate the buttons so the scrolling animation loops seamlessly
   examplesTrack.innerHTML += examplesTrack.innerHTML;
-}
-
-/* ---------- Filters dropdown ---------- */
-function setPanelOpen(open) {
-  filtersPanel.hidden = !open;
-  filtersToggle.setAttribute('aria-expanded', String(open));
-}
-
-filtersToggle.addEventListener('click', () => setPanelOpen(filtersPanel.hidden));
-
-document.addEventListener('click', (e) => {
-  if (
-    !filtersPanel.hidden &&
-    !filtersPanel.contains(e.target) &&
-    !filtersToggle.contains(e.target)
-  ) {
-    setPanelOpen(false);
-  }
-});
-
-document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && !filtersPanel.hidden) {
-    setPanelOpen(false);
-    filtersToggle.focus();
-  }
-});
-
-document.querySelectorAll('.toggle-group').forEach((group) => {
-  const key = group.dataset.filter;
-
-  group.addEventListener('click', (e) => {
-    const button = e.target.closest('button');
-    if (!button) return;
-
-    group
-      .querySelectorAll('button')
-      .forEach((b) => b.setAttribute('aria-pressed', String(b === button)));
-
-    filters[key] = key === 'count' ? Number(button.dataset.value) : button.dataset.value;
-    updateSummary();
-  });
-});
-
-function updateSummary() {
-  filtersSummary.textContent = `${filters.count} results`;
 }
 
 /* ---------- Search ---------- */
@@ -143,16 +136,15 @@ async function search(rawQuery) {
 
   if (pollInterval) clearInterval(pollInterval);
 
-  setPanelOpen(false);
   setSearchedLayout(true);
   setLoading(true);
-  renderSkeleton(Math.min(filters.count, 5));
+  renderSkeleton(5); 
 
   try {
     const res = await fetch(SUBMIT_API_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ query: query, count: filters.count }),
+      body: JSON.stringify({ query: query, count: 20 }),
     });
 
     const data = await res.json().catch(() => ({}));
@@ -160,7 +152,9 @@ async function search(rawQuery) {
       throw new Error(data.detail || 'Failed to queue search.');
     }
 
-    const jobId = data.message_id;
+    // NOTE: This expects your Producer Lambda to return the SQS MessageId. 
+    // For the DLQ to work, your Producer must also save this ID to DynamoDB as the "job-id".
+    const jobId = data['job-id'] || data.message_id;
     console.log(`Job queued successfully. Polling for ID: ${jobId}`);
 
     pollInterval = setInterval(async () => {
@@ -174,12 +168,24 @@ async function search(rawQuery) {
 
         const pollData = await pollRes.json();
 
+        // 1. Check if COMPLETED
         if (pollData.status === 'complete') {
           clearInterval(pollInterval);
           setLoading(false);
           const products = pollData.results.results || pollData.results || [];
           renderResults(products);
+        } 
+        
+        // 2. Check if FAILED (This is the new DLQ logic)
+        else if (pollData.status === 'FAILED' || pollData.status === 'failed') {
+          clearInterval(pollInterval);
+          setLoading(false);
+          // Shows the red error box on your site
+          renderError("We couldn't complete your search. The system failed after multiple retries. Please try again later."); 
         }
+        
+        // 3. Otherwise, it's still PROCESSING, so we do nothing and wait for the next 2-second tick.
+
       } catch (pollErr) {
         console.error('Polling error:', pollErr);
       }
@@ -245,7 +251,7 @@ function renderError(message) {
 function renderResults(items) {
   if (!items || items.length === 0) {
     results.replaceChildren(
-      el('p', 'message', 'No places found. Try a different search or loosen your filters.')
+      el('p', 'message', 'No places found. Try a different search.')
     );
     return;
   }
@@ -254,12 +260,11 @@ function renderResults(items) {
 
   items.forEach((item, i) => {
     const li = el('li', 'result');
-    li.style.animationDelay = `${i * 60}ms`;
+    li.style.animationDelay = `${i * 40}ms`;
 
     const body = el('div', 'result-body');
     const head = el('div', 'result-head');
     
-    // Price badge moved out of the header
     const priceBadge = el('span', 'badge price-badge');
     priceBadge.append(
       el('span', 'sr-only', 'Price: '),
@@ -295,12 +300,11 @@ function renderResults(items) {
       body.append(link);
     }
 
-    li.append(el('span', 'rank', String(i + 1)), body, priceBadge);
+    li.append(body, priceBadge);
     list.append(li);
   });
 
   results.replaceChildren(list);
 }
 
-updateSummary();
 updateSubmitState();
