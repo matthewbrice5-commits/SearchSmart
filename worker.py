@@ -1,9 +1,7 @@
+#This file is used to search the internet to find results for what the user wants
+
 """
 Search Smart - master file: crawler + scraper in ONE file, AWS Lambda ready.
-
-Flow:
-  front end --{query, count, ip}--> THIS LAMBDA --{query, count, results}--> ip (front end)
-  The same results are also returned in the Lambda's own response.
 
   1. Google Shopping: asked through SerpApi, which returns product names, prices, sellers
      and links as ready-made data (Google blocks direct requests from scripts).
@@ -11,30 +9,17 @@ Flow:
      price is read from each product page as it is found.
   3. Everything is de-duplicated, ranked cheapest first, and trimmed to `count`.
 
-Needs ONE extra package: beautifulsoup4 (everything else is the standard library).
-
 Input (JSON body via Function URL / API Gateway, or a direct invoke):
-  {"query": "usb c cable", "count": 5, "ip": "203.0.113.20:9000"}
+  {"query": "usb c cable", "count": 20}
 
 Each result:
   {"name": str, "price": float, "currency": str, "url": str, "store": str}
 
 Lambda settings:
-  Runtime   Python 3.12            Handler  search_smart.lambda_handler
+  Runtime   Python 3.12            
   Timeout   60 seconds             Memory   256 MB
   Env vars  SERPAPI_KEY      SerpApi key: turns on Google Shopping (recommended)
-            CRAWLBASE_TOKEN  older Google route through Crawlbase (slow, unreliable; leave unset)
-            GOOGLE_COUNTRY   country for Google results (default US)
-            TIME_LIMIT       seconds to spend searching (default 25)
-            REPLY_PATH       path added to the ip when sending results, e.g. /results (default none)
-            SEND_RESULTS     0 = only return results, don't POST them to the ip (default 1)
-  NOTE: API Gateway cuts requests off at 29 s. Prefer a Lambda Function URL, or invoke the
-        Lambda asynchronously, since a Google search through Crawlbase takes several seconds.
 
-Test on your own computer (no AWS):
-  pip install beautifulsoup4
-  python search_smart.py "usb c cable" --count 5            # add --debug to save Google's page
-  (set the token first in PowerShell:  $env:SERPAPI_KEY="your-token")
 """
 import json
 import os
